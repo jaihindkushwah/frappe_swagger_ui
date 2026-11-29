@@ -11,10 +11,12 @@ from .scanner import ScanFailure
 
 def _config():
     installed = set(frappe.get_installed_apps())
-    configured = frappe.conf.get("openapi_docs_apps")
+    configured = frappe.conf.get("frappe_swagger_ui_apps")
+    if configured is None:
+        configured = frappe.conf.get("openapi_docs_apps")
     apps = configured if configured is not None else sorted(installed - {"frappe", "frappe_swagger_ui"})
     if not isinstance(apps, list) or not apps or any(app not in installed for app in apps):
-        raise ValueError("openapi_docs_apps must list installed applications")
+        raise ValueError("frappe_swagger_ui_apps must list installed applications")
     roots = sorted({str(Path(frappe.get_app_path(app)).resolve().parent) for app in apps})
     return {
         "apps": apps,
@@ -39,10 +41,16 @@ def _json_response(body, status=200):
 
 
 @frappe.whitelist(methods=["GET"])
-def openapi():
+def openapi(app=None):
     """Return the current source-derived OpenAPI document without an RPC envelope."""
     try:
         config = _config()
+        if app is not None:
+            if not isinstance(app, str) or app not in config["apps"]:
+                return _json_response({"error": "application is not configured"}, 404)
+            config["apps"] = [app]
+            config["source_roots"] = [str(Path(frappe.get_app_path(app)).resolve().parent)]
+            config["title"] = app + " - " + config["title"]
         project = Path(config["source_roots"][0])
         return _json_response(generate(None, project, config))
     except ScanFailure as error:

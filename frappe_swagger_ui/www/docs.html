@@ -5,23 +5,57 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Frappe API docs</title>
   <link rel="stylesheet" href="/assets/frappe_swagger_ui/vendor/swagger-ui/swagger-ui.css">
+  <style>
+    .docs-controls { display: flex; align-items: center; gap: 1rem; padding: .75rem 1rem 0; }
+    #app-tabs { display: flex; gap: .5rem; border-bottom: 1px solid #ccc; }
+    #app-tabs[hidden] { display: none; }
+    #app-tabs button { border: 0; border-bottom: 3px solid transparent; background: none; padding: .5rem .8rem; cursor: pointer; font: inherit; }
+    #app-tabs button[aria-selected="true"] { border-bottom-color: #49cc90; font-weight: 700; }
+    #app-tabs button:focus-visible { outline: 2px solid #1675b9; outline-offset: 2px; }
+  </style>
 </head>
 <body>
-  <button id="refresh-schema" type="button">Refresh API schema</button>
-  <main id="swagger-ui"></main>
+  <div class="docs-controls">
+    <nav id="app-tabs" role="tablist" aria-label="Application docs" {% if openapi_apps|length < 2 %}hidden{% endif %}>
+      {% for app in openapi_apps %}
+      <button type="button" role="tab" aria-controls="swagger-ui" aria-selected="false" data-app="{{ app | e }}">{{ app | e }}</button>
+      {% endfor %}
+    </nav>
+    <button id="refresh-schema" type="button">Refresh API schema</button>
+  </div>
+  <main id="swagger-ui" role="tabpanel"></main>
   <script src="/assets/frappe_swagger_ui/vendor/swagger-ui/swagger-ui-bundle.js"></script>
   <script>
     if (typeof SwaggerUIBundle === "function") {
-      const url = "/api/method/frappe_swagger_ui.api.openapi";
+      const tabs = Array.from(document.querySelectorAll("#app-tabs [data-app]"));
+      const requested = new URLSearchParams(window.location.search).get("app");
+      let currentApp = tabs.find(tab => tab.dataset.app === requested)?.dataset.app || tabs[0].dataset.app;
+      const schemaUrl = app => "/api/method/frappe_swagger_ui.api.openapi?app=" + encodeURIComponent(app);
+      const markActive = () => tabs.forEach(tab => {
+        const selected = tab.dataset.app === currentApp;
+        tab.setAttribute("aria-selected", String(selected));
+      });
+      markActive();
       const ui = SwaggerUIBundle({
-        url,
+        url: schemaUrl(currentApp),
         dom_id: "#swagger-ui",
         withCredentials: true,
         persistAuthorization: false,
         validatorUrl: null
       });
-      document.getElementById("refresh-schema").addEventListener("click", () => {
+      tabs.forEach(tab => tab.addEventListener("click", () => {
+        if (tab.dataset.app === currentApp) return;
+        currentApp = tab.dataset.app;
+        markActive();
+        const url = schemaUrl(currentApp);
+        ui.specActions.updateUrl(url);
         ui.specActions.download(url);
+        const page = new URL(window.location.href);
+        page.searchParams.set("app", currentApp);
+        window.history.replaceState(null, "", page);
+      }));
+      document.getElementById("refresh-schema").addEventListener("click", () => {
+        ui.specActions.download(schemaUrl(currentApp));
       });
     } else {
       const container = document.getElementById("swagger-ui");
@@ -31,4 +65,3 @@
   </script>
 </body>
 </html>
-

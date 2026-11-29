@@ -70,6 +70,8 @@ class LibraryTests(unittest.TestCase):
         try:
             sys.modules.pop("frappe_swagger_ui.api", None)
             api = importlib.import_module("frappe_swagger_ui.api")
+            frappe.conf["openapi_docs_apps"] = ["missing"]
+            frappe.conf["frappe_swagger_ui_apps"] = ["demo"]
             response = api.openapi()
             self.assertEqual(response.status, 200)
             self.assertEqual(response.mimetype, "application/json")
@@ -77,6 +79,22 @@ class LibraryTests(unittest.TestCase):
             schema = json.loads(response.body)
             self.assertEqual(schema["servers"], [{"url": "/"}])
             self.assertIn("/api/method/demo.api.live", schema["paths"])
+            frappe.conf.pop("frappe_swagger_ui_apps")
+            frappe.conf["openapi_docs_apps"] = ["demo"]
+            self.assertEqual(api._config()["apps"], ["demo"])
+            other = self.root / "other"
+            other.mkdir()
+            (other / "__init__.py").write_text("")
+            (other / "api.py").write_text("import frappe\n@frappe.whitelist()\ndef second(): pass\n")
+            frappe.get_installed_apps = lambda: ["frappe", "demo", "other", "frappe_swagger_ui"]
+            frappe.conf["frappe_swagger_ui_apps"] = ["demo", "other"]
+            demo_schema = json.loads(api.openapi(app="demo").body)
+            other_schema = json.loads(api.openapi(app="other").body)
+            self.assertEqual(set(demo_schema["paths"]), {"/api/method/demo.api.live"})
+            self.assertEqual(set(other_schema["paths"]), {"/api/method/other.api.second"})
+            self.assertEqual(api.openapi(app="frappe").status, 404)
+            combined = json.loads(api.openapi().body)
+            self.assertEqual(set(combined["paths"]), {"/api/method/demo.api.live", "/api/method/other.api.second"})
         finally:
             for name, value in saved.items():
                 if value is None:
