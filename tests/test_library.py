@@ -1,0 +1,86 @@
+import importlib
+import json
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from frappe_swagger_ui.openapi_generator import generate
+from frappe_swagger_ui.scanner import ScanFailure
+
+
+class LibraryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.app = self.root / "demo"
+        self.app.mkdir()
+        (self.app / "__init__.py").write_text("")
+        self.source = self.app / "api.py"
+        self.config = {"apps": ["demo"], "source_roots": [str(self.root)], "frappe_version": "16", "server_url": "/"}
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def schema(self):
+        return generate(None, self.root, self.config)
+
+    def test_source_changes_and_unresolved_methods(self):
+        self.source.write_text('from frappe import whitelist as api\n@api(methods=["POST"], allow_guest=True)\ndef first(value: int) -> str: pass\n')
+        path = "/api/method/demo.api.first"
+        self.assertEqual(self.schema()["paths"][path]["post"]["security"], [])
+        self.source.write_text('import frappe\n@frappe.whitelist(methods=METHODS)\ndef unknown(): pass\n')
+        self.assertEqual(self.schema()["paths"], {})
+        self.source.write_text('import frappe\n@frappe.whitelist()\ndef changed(): pass\n')
+        self.source.rename(self.app / "renamed.py")
+        self.assertIn("/api/method/demo.renamed.changed", self.schema()["paths"])
+        (self.app / "renamed.py").unlink()
+        self.assertEqual(self.schema()["paths"], {})
+        self.source.write_text('def broken(: pass')
+        with self.assertRaises(ScanFailure):
+            self.schema()
+
+    def test_frappe_adapter_returns_raw_json(self):
+        self.source.write_text('import frappe\n@frappe.whitelist()\ndef live(): pass\n')
+        frappe = types.ModuleType("frappe")
+        frappe.__version__ = "16.0.0"
+        frappe.conf = {}
+        frappe.get_installed_apps = lambda: ["frappe", "demo", "frappe_swagger_ui"]
+        frappe.get_app_path = lambda app: str(self.root / app)
+        frappe.whitelist = lambda **kwargs: lambda function: function
+        wrappers = types.ModuleType("werkzeug.wrappers")
+
+        class Response:
+            def __init__(self, body, status, mimetype, headers):
+                self.body = body
+                self.status = status
+                self.mimetype = mimetype
+                self.headers = headers
+
+        wrappers.Response = Response
+        werkzeug = types.ModuleType("werkzeug")
+        saved = {name: sys.modules.get(name) for name in ("frappe", "werkzeug", "werkzeug.wrappers", "frappe_swagger_ui.api")}
+        sys.modules.update({"frappe": frappe, "werkzeug": werkzeug, "werkzeug.wrappers": wrappers})
+        try:
+            sys.modules.pop("frappe_swagger_ui.api", None)
+            api = importlib.import_module("frappe_swagger_ui.api")
+            response = api.openapi()
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.mimetype, "application/json")
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            schema = json.loads(response.body)
+            self.assertEqual(schema["servers"], [{"url": "/"}])
+            self.assertIn("/api/method/demo.api.live", schema["paths"])
+        finally:
+            for name, value in saved.items():
+                if value is None:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = value
+
+
+if __name__ == "__main__":
+    unittest.main()
+

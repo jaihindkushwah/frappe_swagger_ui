@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Frappe API docs</title>
+  <link rel="stylesheet" href="/assets/frappe_swagger_ui/vendor/swagger-ui/swagger-ui.css">
+</head>
+<body>
+  <button id="refresh-schema" type="button">Refresh API schema</button>
+  <main id="swagger-ui"></main>
+  <script src="/assets/frappe_swagger_ui/vendor/swagger-ui/swagger-ui-bundle.js"></script>
+  <script>
+    if (typeof SwaggerUIBundle === "function") {
+      const url = "/api/method/frappe_swagger_ui.api.openapi";
+      const ui = SwaggerUIBundle({
+        url,
+        dom_id: "#swagger-ui",
+        withCredentials: true,
+        persistAuthorization: false,
+        validatorUrl: null
+      });
+      document.getElementById("refresh-schema").addEventListener("click", () => {
+        ui.specActions.download(url);
+      });
+    } else {
+      const container = document.getElementById("swagger-ui");
+      container.setAttribute("role", "alert");
+      container.textContent = "Swagger UI assets could not load.";
+    }
+  </script>
+</body>
+</html>
+
