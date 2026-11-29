@@ -42,6 +42,10 @@ class LibraryTests(unittest.TestCase):
         with self.assertRaises(ScanFailure):
             self.schema()
 
+    def test_bench_app_markers(self):
+        package = Path(__file__).resolve().parents[1] / "frappe_swagger_ui"
+        self.assertTrue(all((package / name).is_file() for name in ("hooks.py", "modules.txt", "patches.txt")))
+
     def test_frappe_adapter_returns_raw_json(self):
         self.source.write_text('import frappe\n@frappe.whitelist()\ndef live(): pass\n')
         frappe = types.ModuleType("frappe")
@@ -83,4 +87,3 @@ class LibraryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

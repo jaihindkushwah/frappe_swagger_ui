@@ -2,15 +2,19 @@
 
 This directory is an independent Frappe app. It can be copied into its own Git repository as the repository root. It contains the scanner, generator, Frappe route, Swagger UI assets, and packaging metadata; no host application files are required.
 
+The Git repository may be named `frappe-swagger-ui`; the Python package and Frappe app are named `frappe_swagger_ui` because Python imports cannot contain hyphens.
+
 ## Install
 
-From a Frappe v15 or v16 bench, install this app from its separate Git URL:
+From a Frappe v15 or v16 bench, install this app from its separate Git URL. Use `bench get-app` rather than cloning directly into `apps/`; Bench installs the Python package and registers the app:
 
 ```sh
 bench get-app https://github.com/YOUR_ORG/frappe-swagger-ui.git
 bench --site YOUR_SITE install-app frappe_swagger_ui
 bench build --app frappe_swagger_ui
 ```
+
+If you previously cloned the repository manually into `apps/frappe-swagger-ui`, move that clone out of the bench first (keep it as a backup), then run `bench get-app`. Copying a folder into `apps/` alone does not install the Python package or register it with Bench.
 
 Sign in to the site and open `/docs`. The page uses local Swagger UI assets and fetches a fresh schema from `/api/method/frappe_swagger_ui.api.openapi`. That method returns raw OpenAPI JSON with `Cache-Control: no-store`. `/docs` and its schema method require an authenticated session. **Try it out** uses the Frappe site's own origin, so cross-origin credentialed CORS is not needed for this integration. Existing API permissions and CSRF checks still apply.
 
@@ -28,4 +32,4 @@ The generator scans installed app package roots on each schema request using Pyt
 
 The Python scanner and generator can be exercised without Frappe. Running the website integration itself requires a Frappe v15/v16 bench; Frappe and Werkzeug are supplied by that environment. No additional web framework or service is installed by this package.
 
-"# frappe-swagger-ui" 
+"# frappe-swagger-ui"
