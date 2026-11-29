@@ -1,0 +1,31 @@
+# Frappe Swagger UI
+
+This directory is an independent Frappe app. It can be copied into its own Git repository as the repository root. It contains the scanner, generator, Frappe route, Swagger UI assets, and packaging metadata; no host application files are required.
+
+## Install
+
+From a Frappe v15 or v16 bench, install this app from its separate Git URL:
+
+```sh
+bench get-app https://github.com/YOUR_ORG/frappe-swagger-ui.git
+bench --site YOUR_SITE install-app frappe_swagger_ui
+bench build --app frappe_swagger_ui
+```
+
+Sign in to the site and open `/docs`. The page uses local Swagger UI assets and fetches a fresh schema from `/api/method/frappe_swagger_ui.api.openapi`. That method returns raw OpenAPI JSON with `Cache-Control: no-store`. `/docs` and its schema method require an authenticated session. **Try it out** uses the Frappe site's own origin, so cross-origin credentialed CORS is not needed for this integration. Existing API permissions and CSRF checks still apply.
+
+By default, the schema scans all installed non-framework apps except this documentation app. To restrict it, set a site config value:
+
+```sh
+bench --site YOUR_SITE set-config openapi_docs_apps '["your_app"]' --parse
+```
+
+Optional site config keys are `openapi_docs_title`, `openapi_docs_version`, `openapi_docs_introduction`, `openapi_docs_tags` (a JSON list), and `openapi_docs_operations` (a JSON object keyed by dotted function name). Per-operation metadata accepts `description`, `tags`, `examples` (`request` and `response`), `request_schema`, and `response_schema`. It enriches only discovered endpoints and cannot change methods or guest access. Keep credentials and sensitive examples out of metadata.
+
+The generator scans installed app package roots on each schema request using Python AST. It never imports scanned modules or calls the discovered APIs. It documents module-level whitelisted functions and reports unresolved methods, nested/class methods, and hook overrides as diagnostics. It cannot prove runtime availability, user permissions, dynamic decorator values, or arbitrary request and response shapes. Malformed Python source returns a sanitized HTTP 503 response until repaired.
+
+## Development
+
+The Python scanner and generator can be exercised without Frappe. Running the website integration itself requires a Frappe v15/v16 bench; Frappe and Werkzeug are supplied by that environment. No additional web framework or service is installed by this package.
+
+"# frappe-swagger-ui" 
