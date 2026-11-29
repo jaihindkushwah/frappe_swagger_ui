@@ -95,6 +95,16 @@ class LibraryTests(unittest.TestCase):
             self.assertEqual(api.openapi(app="frappe").status, 404)
             combined = json.loads(api.openapi().body)
             self.assertEqual(set(combined["paths"]), {"/api/method/demo.api.live", "/api/method/other.api.second"})
+            frappe.conf["frappe_swagger_ui_apps"] = ["missing"]
+            missing_response = api.openapi(app="missing")
+            self.assertEqual(missing_response.status, 200)
+            missing = json.loads(missing_response.body)
+            self.assertEqual(missing["paths"], {})
+            self.assertIn({"code": "app_not_installed_or_source_missing", "app": "missing"}, missing["x-discovery-diagnostics"])
+            frappe.conf["frappe_swagger_ui_apps"] = []
+            empty_response = api.openapi()
+            self.assertEqual(empty_response.status, 200)
+            self.assertEqual(json.loads(empty_response.body)["paths"], {})
         finally:
             for name, value in saved.items():
                 if value is None:

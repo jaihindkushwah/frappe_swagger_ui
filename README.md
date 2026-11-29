@@ -26,7 +26,7 @@ bench --site YOUR_SITE set-config frappe_swagger_ui_apps '["your_app"]' --parse
 
 With two or more configured apps, `/docs` shows an app tab for each one. `/docs?app=your_app` opens a specific tab. Each tab requests `/api/method/frappe_swagger_ui.api.openapi?app=your_app`, which includes only that app; an app outside the configured list gets HTTP 404. Calling the schema method without `app` retains the combined schema for API clients.
 
-The previous `openapi_docs_apps` key remains supported when `frappe_swagger_ui_apps` is unset.
+A configured app that is not installed or whose source package is missing returns a valid schema with empty `paths` and an `app_not_installed_or_source_missing` diagnostic. An empty configured list also returns empty `paths`. Apps outside the configured list still return HTTP 404. The previous `openapi_docs_apps` key remains supported when `frappe_swagger_ui_apps` is unset.
 
 Optional site config keys are `openapi_docs_title`, `openapi_docs_version`, `openapi_docs_introduction`, `openapi_docs_tags` (a JSON list), and `openapi_docs_operations` (a JSON object keyed by dotted function name). Per-operation metadata accepts `description`, `tags`, `examples` (`request` and `response`), `request_schema`, and `response_schema`. It enriches only discovered endpoints and cannot change methods or guest access. Keep credentials and sensitive examples out of metadata.
 

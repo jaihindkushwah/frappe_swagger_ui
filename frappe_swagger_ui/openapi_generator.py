@@ -31,12 +31,12 @@ def configuration(docs, project, supplied=None):
     apps = data.get("apps", _default_apps(project) if docs else [])
     if not isinstance(roots, list) or not roots or not all(isinstance(v, str) for v in roots):
         raise ValueError("source_roots must be a nonempty list")
-    if not isinstance(apps, list) or not apps or not all(isinstance(v, str) and v.isidentifier() for v in apps):
-        raise ValueError("apps must be a nonempty list of package names")
+    if not isinstance(apps, list) or not all(isinstance(v, str) and v.isidentifier() for v in apps):
+        raise ValueError("apps must be a list of package names")
     resolved = []
     for item in roots:
         root = (project / item).resolve() if not Path(item).is_absolute() else Path(item).resolve()
-        if not root.is_dir() or not any((root / app / "__init__.py").is_file() for app in apps):
+        if not root.is_dir() or (docs and apps and not any((root / app / "__init__.py").is_file() for app in apps)):
             raise ValueError("source root does not contain an allowed application package")
         resolved.append(root)
     server = data.get("server_url", "http://localhost:8000")

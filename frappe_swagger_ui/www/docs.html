@@ -12,6 +12,10 @@
     #app-tabs button { border: 0; border-bottom: 3px solid transparent; background: none; padding: .5rem .8rem; cursor: pointer; font: inherit; }
     #app-tabs button[aria-selected="true"] { border-bottom-color: #49cc90; font-weight: 700; }
     #app-tabs button:focus-visible { outline: 2px solid #1675b9; outline-offset: 2px; }
+    #refresh-schema { margin-left: auto; border: 1px solid #49cc90; border-radius: 4px; background: #fff; color: #267a56; padding: .5rem .8rem; cursor: pointer; font: inherit; font-weight: 600; white-space: nowrap; }
+    #refresh-schema:hover { background: #effaf4; }
+    #refresh-schema:focus-visible { outline: 2px solid #1675b9; outline-offset: 2px; }
+    #empty-apps { padding: 1rem; color: #555; }
   </style>
 </head>
 <body>
@@ -23,14 +27,15 @@
     </nav>
     <button id="refresh-schema" type="button">Refresh API schema</button>
   </div>
+  <p id="empty-apps" {% if openapi_apps %}hidden{% endif %}>No applications are configured for API documentation.</p>
   <main id="swagger-ui" role="tabpanel"></main>
   <script src="/assets/frappe_swagger_ui/vendor/swagger-ui/swagger-ui-bundle.js"></script>
   <script>
     if (typeof SwaggerUIBundle === "function") {
       const tabs = Array.from(document.querySelectorAll("#app-tabs [data-app]"));
       const requested = new URLSearchParams(window.location.search).get("app");
-      let currentApp = tabs.find(tab => tab.dataset.app === requested)?.dataset.app || tabs[0].dataset.app;
-      const schemaUrl = app => "/api/method/frappe_swagger_ui.api.openapi?app=" + encodeURIComponent(app);
+      let currentApp = tabs.find(tab => tab.dataset.app === requested)?.dataset.app || tabs[0]?.dataset.app || null;
+      const schemaUrl = app => "/api/method/frappe_swagger_ui.api.openapi" + (app ? "?app=" + encodeURIComponent(app) : "");
       const markActive = () => tabs.forEach(tab => {
         const selected = tab.dataset.app === currentApp;
         tab.setAttribute("aria-selected", String(selected));
