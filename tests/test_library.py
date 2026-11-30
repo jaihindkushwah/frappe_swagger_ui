@@ -46,6 +46,16 @@ class LibraryTests(unittest.TestCase):
         package = Path(__file__).resolve().parents[1] / "frappe_swagger_ui"
         self.assertTrue(all((package / name).is_file() for name in ("hooks.py", "modules.txt", "patches.txt")))
 
+    def test_declared_frappe_modules_are_importable(self):
+        package = Path(__file__).resolve().parents[1] / "frappe_swagger_ui"
+        for title in (package / "modules.txt").read_text().splitlines():
+            if not title.strip():
+                continue
+            module_name = title.strip().lower().replace(" ", "_")
+            with self.subTest(module=module_name):
+                module = importlib.import_module(f"frappe_swagger_ui.{module_name}")
+                self.assertTrue(Path(module.__file__).is_file())
+
     def test_endpoints_appear_only_in_their_module_group(self):
         (self.app / "__init__.py").write_text('import frappe\n@frappe.whitelist()\ndef root(): pass\n')
         self.source.write_text('import frappe\n@frappe.whitelist()\ndef live(): pass\n')
