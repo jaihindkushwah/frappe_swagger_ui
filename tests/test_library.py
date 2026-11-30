@@ -56,9 +56,9 @@ class LibraryTests(unittest.TestCase):
 
         paths = self.schema()["paths"]
         expected = {
-            "/api/method/demo.root": "demo",
-            "/api/method/demo.api.live": "demo.api",
-            "/api/method/demo.utils.helpers.helper": "demo.utils.helpers",
+            "/api/method/demo.root": "Demo",
+            "/api/method/demo.api.live": "Demo Api",
+            "/api/method/demo.utils.helpers.helper": "Demo Utils Helpers",
         }
         self.assertEqual(set(paths), set(expected))
         for path, module in expected.items():
@@ -87,7 +87,7 @@ class LibraryTests(unittest.TestCase):
         for name in auth_names + other_names:
             methods = schema["paths"][f"/api/method/demo.api.{name}"]
             self.assertEqual(set(methods), {"post"})
-            self.assertEqual(methods["post"]["tags"], ["Authentication"] if name in auth_names else ["demo.api"])
+            self.assertEqual(methods["post"]["tags"], ["Authentication"] if name in auth_names else ["Demo Api"])
             self.assertEqual(methods["post"]["security"], [])
         challenge = schema["paths"]["/api/method/demo.auth.challenge"]["get"]
         self.assertEqual(challenge["tags"], ["Authentication"])

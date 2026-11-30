@@ -26,7 +26,7 @@ bench --site YOUR_SITE set-config frappe_swagger_ui_apps '["your_app"]' --parse
 
 With two or more configured apps, `/docs` shows an app tab for each one. `/docs?app=your_app` opens a specific tab. Each tab requests `/api/method/frappe_swagger_ui.api.openapi?app=your_app`, which includes only that app; an app outside the configured list gets HTTP 404. Calling the schema method without `app` retains the combined schema for API clients.
 
-Within each app tab, endpoints are grouped by their Python module. Each endpoint has one module tag by default, so it does not also appear in a duplicate app-wide group. Functions defined in the app's root `__init__.py` use the app name as their module group. Explicit per-operation `tags` override this default and may place an endpoint in multiple groups.
+Within each app tab, endpoints are grouped by their Python module. Headings split dots and underscores into spaces and capitalize each word. Each endpoint has one module tag by default, so it does not also appear in a duplicate app-wide group. Functions defined in the app's root `__init__.py` use the app name as their module group. Explicit per-operation `tags` override this default and may place an endpoint in multiple groups.
 
 Authentication-related function names (such as `login`, `get_logged_user`, `create_user`, `sign_up`, `forget_password`, and `reset_password`) and endpoints in `auth`, `authentication`, `oauth`, or `oauth2` modules are grouped under **Authentication**, displayed as the first accordion when present. Detection uses function names and module names; use per-operation `tags` to correct custom names or override the grouping. This grouping does not change endpoint permissions or guest access.
 

@@ -25,7 +25,7 @@ def _default_tags(endpoint):
         return ["Authentication"]
     if any("_" + phrase + "_" in name for phrase in phrases):
         return ["Authentication"]
-    return [endpoint.module]
+    return [" ".join(endpoint.module.split(".")).replace("_", " ").title()]
 
 
 def _default_apps(project):
