@@ -1,12 +1,31 @@
 """Build OpenAPI 3.0.3 from conservative scanner results."""
 import ast
 import json
+import re
 from pathlib import Path
 from urllib.parse import urlparse
 
 from .scanner import literal, scan
 
 DEFAULT_METHODS = ("GET", "POST", "PUT", "DELETE")
+
+
+def _default_tags(endpoint):
+    """Recognize common authentication names without importing endpoint code."""
+    name = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", endpoint.function.name).lower()
+    name = "_" + name.strip("_") + "_"
+    phrases = (
+        "auth", "authenticate", "authentication", "login", "logout", "signin", "signout", "signup",
+        "sign_in", "sign_out", "sign_up", "register", "registration", "logged_in", "logged_user",
+        "logged_in_user", "create_user", "create_new_user", "user_create", "user_creation",
+        "register_user", "forget_password", "forgot_password", "reset_password", "recover_password",
+        "change_password", "update_password", "password_reset", "password_recovery", "password_change",
+    )
+    if any(part.lower() in {"auth", "authentication", "oauth", "oauth2"} for part in endpoint.module.split(".")[1:]):
+        return ["Authentication"]
+    if any("_" + phrase + "_" in name for phrase in phrases):
+        return ["Authentication"]
+    return [endpoint.module]
 
 
 def _default_apps(project):
@@ -168,8 +187,9 @@ def generate(docs, project, config=None):
         body_schema = override.get("request_schema", {"type": "object", "properties": props, **({"required": required} if required else {}), **({"additionalProperties": True} if ep.function.args.kwarg else {})})
         path = "/api/method/" + ep.name
         spec["paths"][path] = {}
+        tags = override.get("tags", _default_tags(ep))
         for method in ep.methods:
-            operation = {"operationId": ep.name.replace(".", "_") + "_" + method.lower(), "tags": override.get("tags", [ep.app, ep.module]), "summary": ast.get_docstring(ep.function).splitlines()[0] if ast.get_docstring(ep.function) else ep.function.name, "description": override.get("description", ast.get_docstring(ep.function) or ""), "responses": {"200": {"description": "Frappe RPC response; custom responses may differ.", "content": {"application/json": {"schema": {"type": "object", "properties": {"message": response or {}}}}}}}, "x-discovery-uncertainty": sorted(set(uncertainty))}
+            operation = {"operationId": ep.name.replace(".", "_") + "_" + method.lower(), "tags": tags, "summary": ast.get_docstring(ep.function).splitlines()[0] if ast.get_docstring(ep.function) else ep.function.name, "description": override.get("description", ast.get_docstring(ep.function) or ""), "responses": {"200": {"description": "Frappe RPC response; custom responses may differ.", "content": {"application/json": {"schema": {"type": "object", "properties": {"message": response or {}}}}}}}, "x-discovery-uncertainty": sorted(set(uncertainty))}
             if ep.guest is True:
                 operation["security"] = []
                 operation["description"] += "\n\nGuest callable; business permissions may still restrict access."
@@ -185,4 +205,7 @@ def generate(docs, project, config=None):
                 if "response" in override["examples"]:
                     operation["responses"]["200"]["content"]["application/json"]["example"] = override["examples"]["response"]
             spec["paths"][path][method.lower()] = operation
+    if any("Authentication" in operation["tags"] for methods in spec["paths"].values() for operation in methods.values()):
+        auth_tag = next((tag for tag in spec["tags"] if tag["name"] == "Authentication"), {"name": "Authentication"})
+        spec["tags"] = [auth_tag, *(tag for tag in spec["tags"] if tag["name"] != "Authentication")]
     return spec
