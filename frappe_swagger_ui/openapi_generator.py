@@ -154,7 +154,111 @@ def arguments(fn, uncertainty):
     return properties, required
 
 
-def generate(docs, project, config=None):
+def _function_nodes(fn):
+    """Walk this function only; nested scopes describe different APIs."""
+    pending = list(reversed(fn.body))
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            continue
+        yield node
+        pending.extend(reversed(list(ast.iter_child_nodes(node))))
+
+
+def _field_path(node):
+    if isinstance(node, ast.Name):
+        return [node.id]
+    if (isinstance(node, ast.Attribute) and node.attr == "form_dict"
+            and isinstance(node.value, ast.Name) and node.value.id == "frappe"):
+        return []
+    if isinstance(node, ast.Subscript):
+        parent, key = node.value, literal(node.slice)
+    elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+          and node.func.attr == "get" and node.args):
+        parent, key = node.func.value, literal(node.args[0])
+    else:
+        return None
+    path = _field_path(parent)
+    return path + [key] if path is not None and isinstance(key, str) else None
+
+
+def _nested_arguments(fn, properties, uncertainty):
+    # Reassigned arguments cannot safely be treated as the original input.
+    reassigned = {node.id for node in _function_nodes(fn)
+                  if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del))}
+    for node in _function_nodes(fn):
+        if not isinstance(node, (ast.Subscript, ast.Call)):
+            continue
+        if isinstance(node, ast.Subscript) and not isinstance(node.ctx, ast.Load):
+            continue
+        path = _field_path(node)
+        if not path or path[0] not in properties or path[0] in reassigned:
+            continue
+        schema = properties[path[0]]
+        for key in path[1:]:
+            if schema.get("type") not in (None, "object") or any(k in schema for k in ("oneOf", "anyOf", "enum")):
+                uncertainty.append("conflicting nested request shape; clarify exact keys using request_schema")
+                break
+            schema.setdefault("type", "object")
+            schema = schema.setdefault("properties", {}).setdefault(key, {})
+    uncertainty.append("nested request discovery covers literal direct accesses only; clarify unresolved keys using request_schema")
+
+
+def _value_schema(node):
+    """Keep source-proven response keys, with placeholders instead of source values."""
+    if isinstance(node, ast.Dict):
+        properties = {}
+        for key, value in zip(node.keys, node.values):
+            name = literal(key)
+            if key is None or not isinstance(name, str):
+                return None
+            properties[name] = _value_schema(value) or {}
+        return {"type": "object", "properties": properties}
+    if isinstance(node, (ast.List, ast.Tuple)):
+        items = []
+        for value in node.elts:
+            schema = _value_schema(value) or {}
+            if schema not in items:
+                items.append(schema)
+        return {"type": "array", "items": items[0] if len(items) == 1 else {"oneOf": items} if items else {}}
+    if isinstance(node, ast.Constant):
+        if node.value is None:
+            return {"nullable": True}
+        return annotation(ast.Name(id=type(node.value).__name__))
+    return None
+
+
+def _response_schema(fn):
+    schemas = []
+    for node in _function_nodes(fn):
+        if isinstance(node, ast.Return):
+            schema = _value_schema(node.value)
+            # An unresolved return must not be presented as a known response.
+            if schema is None:
+                return None
+            if schema not in schemas:
+                schemas.append(schema)
+    return schemas[0] if len(schemas) == 1 else {"oneOf": schemas} if schemas else None
+
+
+def _schema_example(schema):
+    if "example" in schema:
+        return schema["example"]
+    if schema.get("properties") is not None:
+        return {key: _schema_example(value) for key, value in schema["properties"].items()}
+    if schema.get("type") == "array":
+        return [_schema_example(schema.get("items", {}))]
+    for key in ("oneOf", "anyOf"):
+        if schema.get(key):
+            return _schema_example(schema[key][0])
+    if schema.get("enum"):
+        return schema["enum"][0]
+    if schema.get("nullable") and not schema.get("type"):
+        return None
+    return {"string": "", "integer": 0, "number": 0, "boolean": False, "object": {}}.get(schema.get("type"), "")
+
+
+def generate(docs, project, config=None, *, nested_objects=False):
     data, roots, apps, server = configuration(docs, project, config)
     endpoints, diagnostics = scan(roots, apps, DEFAULT_METHODS)
     introduction = data.get("introduction", "")
@@ -168,7 +272,12 @@ def generate(docs, project, config=None):
             continue
         uncertainty = list(ep.uncertainty)
         props, required = arguments(ep.function, uncertainty)
+        if nested_objects:
+            _nested_arguments(ep.function, props, uncertainty)
         response = annotation(ep.function.returns)
+        inferred_response = _response_schema(ep.function)
+        if inferred_response is not None and (response is None or response.get("type") in ("object", "array")):
+            response = inferred_response
         if response is None:
             uncertainty.append("response schema unknown or custom response possible")
         override = data.get("operations", {}).get(ep.name, {})
@@ -190,6 +299,8 @@ def generate(docs, project, config=None):
         tags = override.get("tags", _default_tags(ep))
         for method in ep.methods:
             operation = {"operationId": ep.name.replace(".", "_") + "_" + method.lower(), "tags": tags, "summary": ast.get_docstring(ep.function).splitlines()[0] if ast.get_docstring(ep.function) else ep.function.name, "description": override.get("description", ast.get_docstring(ep.function) or ""), "responses": {"200": {"description": "Frappe RPC response; custom responses may differ.", "content": {"application/json": {"schema": {"type": "object", "properties": {"message": response or {}}}}}}}, "x-discovery-uncertainty": sorted(set(uncertainty))}
+            if nested_objects:
+                operation["description"] += "\n\nNested request fields come from literal direct accesses only. For dynamic keys, aliases, or helper-built payloads, clarify the exact keys and supply request_schema metadata. Generated examples use placeholder values."
             if ep.guest is True:
                 operation["security"] = []
                 operation["description"] += "\n\nGuest callable; business permissions may still restrict access."
@@ -199,6 +310,10 @@ def generate(docs, project, config=None):
                 operation["parameters"] = [{"name": name, "in": "query", "required": name in required, "schema": schema} for name, schema in props.items()]
             else:
                 operation["requestBody"] = {"description": "JSON body is a documentation convention; Frappe may accept other supported transports.", "required": bool(required), "content": {"application/json": {"schema": body_schema}}}
+                if nested_objects:
+                    operation["requestBody"]["content"]["application/json"]["example"] = _schema_example(body_schema)
+            if response is not None:
+                operation["responses"]["200"]["content"]["application/json"]["example"] = {"message": _schema_example(response)}
             if "examples" in override:
                 if "request" in override["examples"] and "requestBody" in operation:
                     operation["requestBody"]["content"]["application/json"]["example"] = override["examples"]["request"]

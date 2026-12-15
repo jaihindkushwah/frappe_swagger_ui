@@ -52,7 +52,7 @@ def _json_response(body, status=200):
 
 
 @frappe.whitelist(methods=["GET"])
-def openapi(app=None):
+def openapi(app=None, nested_objects=False):
     """Return the current source-derived OpenAPI document without an RPC envelope."""
     try:
         config = _config()
@@ -62,9 +62,9 @@ def openapi(app=None):
                 return _json_response({"error": "application is not configured"}, 404)
             config["apps"] = [app]
             config["source_roots"] = [app_roots.get(app, config["source_roots"][0])]
-            config["title"] = app + " - " + config["title"]
+            config["title"] = app[:1].upper() + app[1:] + " - " + config["title"]
         project = Path(config["source_roots"][0])
-        schema = generate(None, project, config)
+        schema = generate(None, project, config, nested_objects=nested_objects in (True, 1, "1", "true"))
         schema["x-discovery-diagnostics"].extend(
             {"code": "app_not_installed_or_source_missing", "app": name}
             for name in config["apps"] if name not in app_roots
