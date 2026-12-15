@@ -32,23 +32,21 @@
       <button type="button" role="tab" aria-controls="swagger-ui" aria-selected="false" data-app="{{ app | e }}">{{ app | replace('_', ' ') | title | e }}</button>
       {% endfor %}
     </nav>
-    <label><input id="nested-objects" type="checkbox"> Generate nested request fields</label>
     <button id="refresh-schema" type="button">Refresh API schema</button>
   </div>
   <p id="empty-apps" {% if openapi_apps %}hidden{% endif %}>No applications are configured for API documentation.</p>
   <main id="swagger-ui" role="tabpanel"></main>
   <script src="/assets/frappe_swagger_ui/vendor/swagger-ui/swagger-ui-bundle.js"></script>
-  <script src="/assets/frappe_swagger_ui/docs-curl.js"></script>
+  <script src="/assets/frappe_swagger_ui/docs-curl.js?v={{ openapi_curl_version | e }}"></script>
   <script>
     if (typeof SwaggerUIBundle === "function") {
       const tabs = Array.from(document.querySelectorAll("#app-tabs [data-app]"));
       const requested = new URLSearchParams(window.location.search).get("app");
       let currentApp = tabs.find(tab => tab.dataset.app === requested)?.dataset.app || tabs[0]?.dataset.app || null;
-      const nestedObjects = document.getElementById("nested-objects");
       const schemaUrl = app => {
         const params = new URLSearchParams();
         if (app) params.set("app", app);
-        if (nestedObjects.checked) params.set("nested_objects", "1");
+        params.set("nested_objects", "1");
         return "/api/method/frappe_swagger_ui.api.openapi" + (params.size ? "?" + params : "");
       };
       const markActive = () => tabs.forEach(tab => {
@@ -78,11 +76,6 @@
       }));
       document.getElementById("refresh-schema").addEventListener("click", () => {
         ui.specActions.download(schemaUrl(currentApp));
-      });
-      nestedObjects.addEventListener("change", () => {
-        const url = schemaUrl(currentApp);
-        ui.specActions.updateUrl(url);
-        ui.specActions.download(url);
       });
     } else {
       const container = document.getElementById("swagger-ui");
