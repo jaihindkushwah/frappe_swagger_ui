@@ -36,7 +36,8 @@
         super(props);
         this.state = { message: "", busy: false };
       }
-      copy = async () => {
+      copy = async event => {
+        event?.stopPropagation();
         this.setState({ message: "", busy: true });
         try {
           const { path, method } = this.props;
@@ -51,18 +52,27 @@
       };
       render() {
         return React.createElement("div", { className: "docs-curl" },
-          React.createElement("button", { type: "button", className: "btn", onClick: this.copy, disabled: this.state.busy,
-            title: "Copy the documented example as a POSIX shell command. Add your authentication credentials before running." }, "Copy cURL"),
+          React.createElement("button", { type: "button", className: "docs-curl-button", onClick: this.copy, disabled: this.state.busy,
+            "aria-label": "Copy cURL", title: "Copy cURL — documented example. Add your authentication credentials before running." },
+            React.createElement("svg", { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, "aria-hidden": "true" },
+              React.createElement("rect", { x: 9, y: 9, width: 12, height: 12, rx: 2 }),
+              React.createElement("path", { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" }))),
           React.createElement("span", { role: "status", "aria-live": "polite" }, this.state.message));
       }
     }
     return { wrapComponents: {
-      OperationSummary: Original => props => React.createElement(React.Fragment, null,
-        React.createElement(Original, props),
-        React.createElement(CopyButton, {
-          key: props.operationProps.get("path") + props.operationProps.get("method"),
-          path: props.operationProps.get("path"), method: props.operationProps.get("method")
-        }))
+      OperationSummary: Original => class extends React.Component {
+        renderCopy = () => React.createElement(CopyButton, {
+          key: this.props.operationProps.get("path") + this.props.operationProps.get("method"),
+          path: this.props.operationProps.get("path"), method: this.props.operationProps.get("method")
+        });
+        // Use Swagger UI's existing header copy slot, beside authorization and expand.
+        getComponent = (name, ...args) => name === "CopyToClipboardBtn"
+          ? this.renderCopy : this.props.getComponent(name, ...args);
+        render() {
+          return React.createElement(Original, { ...this.props, getComponent: this.getComponent });
+        }
+      }
     } };
   }
   root.FrappeDocsCurl = { buildCurl, plugin };

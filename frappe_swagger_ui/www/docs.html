@@ -16,8 +16,13 @@
     #refresh-schema:hover { background: #effaf4; }
     #refresh-schema:focus-visible { outline: 2px solid #1675b9; outline-offset: 2px; }
     #empty-apps { padding: 1rem; color: #555; }
-    .swagger-ui .docs-curl { display: flex; align-items: center; gap: .75rem; padding: .4rem .75rem; }
-    .swagger-ui .docs-curl [role="status"] { font-size: 13px; }
+    .swagger-ui .docs-curl { position: relative; display: inline-flex; flex-shrink: 0; margin: 0 .5rem; }
+    .swagger-ui .docs-curl-button { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 4px; border: 0; border-radius: 4px; background: transparent; color: #7d8492; cursor: pointer; }
+    .swagger-ui .docs-curl-button:hover { background: #0000000d; color: #3b4151; }
+    .swagger-ui .docs-curl-button:focus-visible { outline: 2px solid #1675b9; outline-offset: 2px; }
+    .swagger-ui .docs-curl-button:disabled { opacity: .5; cursor: wait; }
+    .swagger-ui .docs-curl [role="status"] { position: absolute; top: 100%; right: 0; z-index: 2; width: max-content; max-width: min(22rem, 80vw); padding: .4rem .6rem; border: 1px solid #ccc; border-radius: 4px; background: #fff; color: #3b4151; font-size: 13px; overflow-wrap: anywhere; box-shadow: 0 2px 4px #0002; }
+    .swagger-ui .docs-curl [role="status"]:empty { display: none; }
   </style>
 </head>
 <body>
