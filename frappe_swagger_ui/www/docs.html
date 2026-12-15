@@ -16,6 +16,8 @@
     #refresh-schema:hover { background: #effaf4; }
     #refresh-schema:focus-visible { outline: 2px solid #1675b9; outline-offset: 2px; }
     #empty-apps { padding: 1rem; color: #555; }
+    .swagger-ui .docs-curl { display: flex; align-items: center; gap: .75rem; padding: .4rem .75rem; }
+    .swagger-ui .docs-curl [role="status"] { font-size: 13px; }
   </style>
 </head>
 <body>
@@ -31,6 +33,7 @@
   <p id="empty-apps" {% if openapi_apps %}hidden{% endif %}>No applications are configured for API documentation.</p>
   <main id="swagger-ui" role="tabpanel"></main>
   <script src="/assets/frappe_swagger_ui/vendor/swagger-ui/swagger-ui-bundle.js"></script>
+  <script src="/assets/frappe_swagger_ui/docs-curl.js"></script>
   <script>
     if (typeof SwaggerUIBundle === "function") {
       const tabs = Array.from(document.querySelectorAll("#app-tabs [data-app]"));
@@ -53,6 +56,7 @@
         dom_id: "#swagger-ui",
         withCredentials: true,
         persistAuthorization: false,
+        plugins: [FrappeDocsCurl.plugin],
         tagsSorter: (a, b) => a === b ? 0 : a === "Authentication" ? -1 : b === "Authentication" ? 1 : 0,
         validatorUrl: null
       });

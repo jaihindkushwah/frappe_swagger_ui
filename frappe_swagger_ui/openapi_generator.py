@@ -137,7 +137,7 @@ def arguments(fn, uncertainty):
         uncertainty.append("**kwargs request fields are unknown")
     if fn.args.vararg:
         uncertainty.append("*args are not represented")
-    for node in ast.walk(fn):
+    for node in _function_nodes(fn):
         field = None
         if isinstance(node, ast.Subscript):
             field = node.value
@@ -179,7 +179,7 @@ def _field_path(node):
     else:
         return None
     path = _field_path(parent)
-    return path + [key] if path is not None and isinstance(key, str) else None
+    return path + [key] if path is not None and (isinstance(key, str) or type(key) is int) else None
 
 
 def _nested_arguments(fn, properties, uncertainty):
@@ -196,12 +196,31 @@ def _nested_arguments(fn, properties, uncertainty):
             continue
         schema = properties[path[0]]
         for key in path[1:]:
+            if type(key) is int:
+                if schema.get("type") == "array":
+                    schema = schema.setdefault("items", {})
+                    continue
+                uncertainty.append("numeric request access has an unknown container type; clarify using request_schema")
+                break
             if schema.get("type") not in (None, "object") or any(k in schema for k in ("oneOf", "anyOf", "enum")):
                 uncertainty.append("conflicting nested request shape; clarify exact keys using request_schema")
                 break
             schema.setdefault("type", "object")
             schema = schema.setdefault("properties", {}).setdefault(key, {})
     uncertainty.append("nested request discovery covers literal direct accesses only; clarify unresolved keys using request_schema")
+    uncertainty.append("nested field types and required/optional status are not inferred from accesses")
+    for node in _function_nodes(fn):
+        if isinstance(node, ast.Subscript) and _field_path(node.value) is not None and _field_path(node) is None:
+            uncertainty.append("dynamic request key or array index cannot be resolved; clarify using request_schema")
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "get" and node.args
+                and _field_path(node.func.value) is not None and _field_path(node) is None):
+            uncertainty.append("dynamic request key or array index cannot be resolved; clarify using request_schema")
+        if isinstance(node, ast.Call) and not _field_path(node):
+            if any(isinstance(arg, ast.Name) and arg.id in properties for arg in node.args):
+                uncertainty.append("request passed to a helper; helper fields cannot be resolved using direct accesses")
+    if reassigned & properties.keys():
+        uncertainty.append("reassigned request inputs are not inspected for nested keys")
 
 
 def _value_schema(node):
@@ -258,6 +277,46 @@ def _schema_example(schema):
     return {"string": "", "integer": 0, "number": 0, "boolean": False, "object": {}}.get(schema.get("type"), "")
 
 
+def _error_responses(guest, method, overrides):
+    """Frappe v15/v16 API V1 JSON errors, without optional traceback/log data."""
+    errors = {
+        "401": ("AuthenticationError", "Invalid supplied authentication credentials."),
+        "500": ("Exception", "Unhandled server exception."),
+    }
+    if guest is not True:
+        errors["403"] = ("PermissionError", "Guest access to an authenticated whitelisted method is denied.")
+    if method in ("POST", "PUT", "DELETE", "PATCH"):
+        errors["400"] = ("CSRFTokenError", "Session request fails CSRF validation when CSRF protection applies.")
+    responses = {}
+    for status, (exception, description) in errors.items():
+        responses[status] = {
+            "description": "Frappe framework: " + description + " Minimal API V1 JSON example; optional logs and traceback depend on site settings. Custom handlers may differ.",
+            "content": {"application/json": {
+                "schema": {"type": "object", "properties": {
+                    "exc_type": {"type": "string"},
+                    "exception": {"type": "string"},
+                    "exc": {"type": "string", "description": "JSON-encoded traceback list, when enabled."},
+                    "_server_messages": {"type": "string", "description": "JSON-encoded list of JSON-encoded message objects, when present."},
+                }},
+                "example": {"exc_type": exception},
+            }},
+        }
+    if not isinstance(overrides, dict):
+        raise ValueError("error_responses must be an object keyed by HTTP error status")
+    for status, response in overrides.items():
+        if (not isinstance(status, str) or not re.fullmatch(r"[45][0-9]{2}", status)
+                or not isinstance(response, dict) or not isinstance(response.get("description"), str)):
+            raise ValueError("error_responses requires HTTP error codes and response descriptions")
+        content = response.get("content", {})
+        if not isinstance(content, dict):
+            raise ValueError("error response content must be an object")
+        media = content.get("application/json", {})
+        if not isinstance(media, dict) or not ("example" in media or media.get("examples")):
+            raise ValueError("confirmed error responses require JSON examples")
+        responses[status] = response
+    return responses
+
+
 def generate(docs, project, config=None, *, nested_objects=False):
     data, roots, apps, server = configuration(docs, project, config)
     endpoints, diagnostics = scan(roots, apps, DEFAULT_METHODS)
@@ -281,7 +340,7 @@ def generate(docs, project, config=None, *, nested_objects=False):
         if response is None:
             uncertainty.append("response schema unknown or custom response possible")
         override = data.get("operations", {}).get(ep.name, {})
-        if not isinstance(override, dict) or set(override) - {"description", "examples", "request_schema", "response_schema", "tags"}:
+        if not isinstance(override, dict) or set(override) - {"description", "examples", "request_schema", "response_schema", "tags", "error_responses"}:
             raise ValueError("invalid operation metadata")
         if "description" in override and not isinstance(override["description"], str):
             raise ValueError("operation description must be text")
@@ -299,6 +358,8 @@ def generate(docs, project, config=None, *, nested_objects=False):
         tags = override.get("tags", _default_tags(ep))
         for method in ep.methods:
             operation = {"operationId": ep.name.replace(".", "_") + "_" + method.lower(), "tags": tags, "summary": ast.get_docstring(ep.function).splitlines()[0] if ast.get_docstring(ep.function) else ep.function.name, "description": override.get("description", ast.get_docstring(ep.function) or ""), "responses": {"200": {"description": "Frappe RPC response; custom responses may differ.", "content": {"application/json": {"schema": {"type": "object", "properties": {"message": response or {}}}}}}}, "x-discovery-uncertainty": sorted(set(uncertainty))}
+            operation["responses"].update(_error_responses(ep.guest, method, override.get("error_responses", {})))
+            operation["x-discovery-uncertainty"].append("framework error examples only; custom endpoint errors require confirmed error_responses metadata")
             if nested_objects:
                 operation["description"] += "\n\nNested request fields come from literal direct accesses only. For dynamic keys, aliases, or helper-built payloads, clarify the exact keys and supply request_schema metadata. Generated examples use placeholder values."
             if ep.guest is True:
@@ -310,8 +371,7 @@ def generate(docs, project, config=None, *, nested_objects=False):
                 operation["parameters"] = [{"name": name, "in": "query", "required": name in required, "schema": schema} for name, schema in props.items()]
             else:
                 operation["requestBody"] = {"description": "JSON body is a documentation convention; Frappe may accept other supported transports.", "required": bool(required), "content": {"application/json": {"schema": body_schema}}}
-                if nested_objects:
-                    operation["requestBody"]["content"]["application/json"]["example"] = _schema_example(body_schema)
+                operation["requestBody"]["content"]["application/json"]["example"] = _schema_example(body_schema)
             if response is not None:
                 operation["responses"]["200"]["content"]["application/json"]["example"] = {"message": _schema_example(response)}
             if "examples" in override:

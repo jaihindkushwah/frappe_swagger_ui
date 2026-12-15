@@ -15,4 +15,4 @@ build-backend = "setuptools.build_meta"
 include = ["frappe_swagger_ui*"]
 
 [tool.setuptools.package-data]
-frappe_swagger_ui = ["modules.txt", "patches.txt", "www/*.html", "www/*.py", "public/vendor/swagger-ui/*"]
+frappe_swagger_ui = ["modules.txt", "patches.txt", "www/*.html", "www/*.py", "public/*.js", "public/vendor/swagger-ui/*"]
